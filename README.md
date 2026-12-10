@@ -33,7 +33,7 @@ Add to `~/.gemini/config/mcp_config.json` (use full absolute paths):
 {
   "mcpServers": {
     "engram": {
-      "command": "/home/denhafiz/.engram/engram",
+      "command": "/ABSOLUTE/PATH/TO/.engram/engram",
       "args": []
     }
   }
@@ -57,9 +57,13 @@ Point any MCP-compatible client at the same compiled binary over `stdio`:
 {
   "mcpServers": {
     "engram": {
-      "command": "/home/denhafiz/.engram/engram",
+      "command": "/ABSOLUTE/PATH/TO/.engram/engram",
       "args": []
     }
   }
 }
 ```
+
+## License
+
+Licensed under the [GNU General Public License v3.0](LICENSE).
