@@ -1,7 +1,7 @@
 # Project Specification: Engram (Universal Local AI Memory for Antigravity & Other Agents)
 
 ## 1. Objective
-Build `Engram`, a lightweight, local-first, low-token universal memory MCP server using Python, SQLite (with FTS5), and `FastMCP`. It must allow Google Antigravity and other local AI agents (Claude Desktop, Cursor, Cline, CLI agents) to share identity, workflow rules, and episodic task memories concurrently without token bloat.
+Build `Engram`, a lightweight, local-first, low-token universal memory MCP server using Go, SQLite (with FTS5 via pure-Go `modernc.org/sqlite`), and the official Go MCP SDK (`github.com/modelcontextprotocol/go-sdk/mcp`). Compiled to a single static binary for fast cold-start latency and minimal memory overhead, it must allow Google Antigravity and other local AI agents (Claude Desktop, Cursor, Cline, CLI agents) to share identity, workflow rules, and episodic task memories concurrently without token bloat.
 
 ## 2. Directory Structure
 Create the project at `~/.engram/` (expand `~` to the full absolute path for all configs):
@@ -11,16 +11,19 @@ Create the project at `~/.engram/` (expand `~` to the full absolute path for all
 │   ├── persona.md       # Static identity, tone, communication preferences (< 150 tokens)
 │   └── workflow.md      # Coding standards, stack preferences, operational rules (< 200 tokens)
 ├── engram.db            # SQLite database (WAL mode enabled)
-├── server.py            # FastMCP server (stdio transport)
-├── pyproject.toml       # Dependencies: mcp[cli]
-├── test_engram.py       # Verification script for FTS5 search & concurrency
+├── engram               # Compiled Go binary (single static executable)
+├── main.go              # MCP server entrypoint (stdio transport)
+├── db.go                # SQLite + FTS5 schema initialization & queries
+├── engram_test.go       # Go tests for FTS5 search, trigger sync & WAL concurrency
+├── go.mod               # Dependencies: modelcontextprotocol/go-sdk, modernc.org/sqlite
+├── go.sum
 └── README.md            # Setup notes & config snippets for other agents
 
 ```
 
 ## 3. Database Schema (`engram.db`)
 
-Initialize SQLite with `PRAGMA journal_mode=WAL;` and `PRAGMA synchronous=NORMAL;` to support concurrent multi-agent reads/writes safely.
+Initialize SQLite with `PRAGMA journal_mode=WAL;`, `PRAGMA synchronous=NORMAL;`, and `PRAGMA busy_timeout=5000;` (e.g., via DSN `_pragma` parameters in `modernc.org/sqlite`) to support concurrent multi-agent reads/writes safely.
 
 ```sql
 CREATE TABLE IF NOT EXISTS memories (
@@ -61,30 +64,30 @@ END;
 
 ```
 
-## 4. MCP Server (`server.py`)
+## 4. MCP Server (`main.go`)
 
-Use Python `mcp` (`FastMCP`) over `stdio` transport. Keep all tool docstrings and outputs minimal to save tokens.
+Use the official Go MCP SDK (`github.com/modelcontextprotocol/go-sdk/mcp`) over `stdio` transport (`&mcp.StdioTransport{}`). Keep all tool descriptions and outputs minimal to save tokens.
 
 ### Required Tools:
 
-1. `get_core_context() -> str`
+1. `get_core_context() -> string`
 * Reads and returns `~/.engram/core/persona.md` and `~/.engram/core/workflow.md`.
 * Zero database overhead.
 
 
-2. `search_memory(query: str, project: str | None = None, include_archived: bool = False, limit: int = 5) -> str`
+2. `search_memory(query: string, project?: string, include_archived?: bool = false, limit?: int = 5) -> string`
 * Queries `memories_fts` with `MATCH` (sanitize special characters so FTS5 never throws syntax errors).
-* Filters by `project` (if provided) and `status = 'active'` (unless `include_archived=True`).
+* Filters by `project` (if provided) and `status = 'active'` (unless `include_archived` is `true`).
 * Return format (pipe-delimited for minimal tokens):
 `[ID] (Project | Category | Date): Summary [Tags]`
 
 
-3. `save_memory(category: str, summary: str, project: str = "general", tags: str = "") -> str`
-* Docstring must instruct the calling agent: "`summary` MUST be a telegraphic, high-density fact under 30 words. No conversational filler."
+3. `save_memory(category: string, summary: string, project?: string = "general", tags?: string = "") -> string`
+* Tool description must instruct the calling agent: "`summary` MUST be a telegraphic, high-density fact under 30 words. No conversational filler."
 * Inserts into `memories` and returns `Saved #<id>`.
 
 
-4. `update_memory_status(memory_id: int, status: str) -> str`
+4. `update_memory_status(memory_id: int64, status: string) -> string`
 * Updates `status` (`active` or `archived`) and `updated_at`.
 
 
@@ -102,15 +105,15 @@ Create concise, bullet-only templates:
 
 ## 6. Antigravity Integration & Deliverables
 
-1. Set up the Python environment (`uv` preferred, or standard `venv`) and install `mcp[cli]`.
-2. Initialize `engram.db` and run `test_engram.py` to verify FTS5 search, trigger sync, and WAL concurrency.
+1. Initialize the Go module (`go mod init engram`), install dependencies (`github.com/modelcontextprotocol/go-sdk/mcp` and `modernc.org/sqlite`), and build the binary (`go build -o engram .`).
+2. Initialize `engram.db` and run `go test -v ./...` (`engram_test.go`) to verify FTS5 search, trigger sync, and WAL concurrency.
 3. Generate the exact JSON entry for Antigravity's global MCP config (`~/.gemini/config/mcp_config.json`) using **full absolute paths** (do not use `~` or `${workspaceFolder}` in the JSON):
 ```json
 {
   "mcpServers": {
     "engram": {
-      "command": "/ABSOLUTE/PATH/TO/PYTHON_OR_UV",
-      "args": ["run", "--directory", "/ABSOLUTE/PATH/TO/.engram", "server.py"]
+      "command": "/ABSOLUTE/PATH/TO/.engram/engram",
+      "args": []
     }
   }
 }
