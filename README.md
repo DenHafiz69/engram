@@ -2,7 +2,17 @@
 
 Lightweight, local-first, low-token universal memory MCP server written in Go using SQLite FTS5 (`modernc.org/sqlite`) and the official Go MCP SDK (`github.com/modelcontextprotocol/go-sdk/mcp`).
 
-## Build & Install
+## Quick Install
+
+Requires `git` and `go`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/DenHafiz69/engram/main/install.sh | bash
+```
+
+Optional environment overrides: `ENGRAM_HOME` (default `~/.engram`), `ENGRAM_REF` (default `main`).
+
+## Build & Install (Manual)
 
 ```bash
 go test -v -race ./...
