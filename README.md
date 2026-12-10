@@ -4,13 +4,24 @@ Lightweight, local-first, low-token universal memory MCP server written in Go us
 
 ## Quick Install
 
-Requires `git` and `go`:
+Downloads the prebuilt static binary (with SHA-256 verification) — **no Go toolchain required**. Falls back to building from source if no release binary matches your platform:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/DenHafiz69/engram/main/install.sh | bash
 ```
 
-Optional environment overrides: `ENGRAM_HOME` (default `~/.engram`), `ENGRAM_REF` (default `main`).
+Optional environment overrides:
+- `ENGRAM_HOME`: Target directory (default `~/.engram`)
+- `ENGRAM_VERSION`: Release tag to install (default `latest`, e.g. `v0.1.0`)
+- `ENGRAM_FROM_SOURCE=1`: Force building from source (`ENGRAM_REF` defaults to `main`)
+
+### Creating a Release
+
+Push a version tag to trigger `.github/workflows/release.yml`, which tests and publishes static binaries (`linux`/`darwin`/`windows`, `amd64`/`arm64`) plus `checksums.txt`:
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
 
 ## Build & Install (Manual)
 
