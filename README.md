@@ -2,6 +2,16 @@
 
 Lightweight, local-first, low-token universal memory MCP server written in Go using SQLite FTS5 (`modernc.org/sqlite`) and the official Go MCP SDK (`github.com/modelcontextprotocol/go-sdk/mcp`).
 
+## Features
+
+- **Single Static Binary**: Pure-Go build with zero CGO or runtime dependencies—fast cold starts and minimal memory overhead.
+- **Full-Text Search (SQLite FTS5)**: BM25-ranked search across summaries, tags, and projects with automatic query sanitization and trigger-synced indexing.
+- **Safe Multi-Agent Concurrency**: SQLite WAL mode, `busy_timeout`, and immediate write transactions let Antigravity, Claude Desktop, Cursor, Cline, and CLI agents share one memory store concurrently.
+- **Low-Token by Design**: Reads static `persona.md` and `workflow.md` directly from disk (zero DB overhead), enforces telegraphic (< 30 word) summaries, and returns compact pipe-delimited results.
+- **Deduplication & Atomic Superseding**: Automatically deduplicates active summaries per project and supports `supersedes` to archive and link replaced decisions in one transaction.
+- **Recent Context Discovery**: `list_recent` lets agents orient themselves on a project without guessing search keywords.
+- **Zero-Go Installer & Smart Updates**: One-line `curl` installer with SHA-256 verification for prebuilt `linux`/`darwin`/`windows` (`amd64`/`arm64`) binaries, up-to-date detection, and automatic source-build fallback.
+
 ## Quick Install & Update
 
 Downloads the prebuilt static binary (with SHA-256 verification) — **no Go toolchain required**. Re-running the same command checks if Engram is already installed and updates only when a newer binary is available (while preserving your `core/` files and database). Falls back to building from source if no release binary matches your platform:
@@ -36,7 +46,8 @@ cp -n core/persona.md core/workflow.md ~/.engram/core/
 ### Runtime Flags & Environment
 
 - `-dir <path>`: Override data directory (default: `~/.engram`, or `$ENGRAM_HOME` if set).
-- `-init`: Initialize `engram.db` and exit without starting the stdio server.
+- `-init`: Initialize or migrate `engram.db` and exit without starting the stdio server.
+- `-version`: Print the binary version and exit.
 
 ## MCP Tools & Resource
 
