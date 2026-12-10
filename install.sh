@@ -9,6 +9,12 @@ ENGRAM_VERSION="${ENGRAM_VERSION:-latest}"
 ENGRAM_FROM_SOURCE="${ENGRAM_FROM_SOURCE:-0}"
 ENGRAM_RELEASE_URL="${ENGRAM_RELEASE_URL:-}"
 
+ALREADY_INSTALLED=0
+if [ -x "$ENGRAM_HOME/engram" ]; then
+    ALREADY_INSTALLED=1
+fi
+INSTALL_ACTION="installed"
+
 need_cmd() {
     if ! command -v "$1" >/dev/null 2>&1; then
         echo "Error: required command '$1' not found in PATH." >&2
@@ -74,16 +80,35 @@ install_prebuilt() {
         fi
     fi
 
-    echo "Downloading prebuilt binary ($asset, $ENGRAM_VERSION)..."
+    local expected=""
+    if download_file "${base_url}/checksums.txt" "$TMP_DIR/checksums.txt" 2>/dev/null; then
+        expected="$(awk -v name="$asset" '$2 == name {print $1}' "$TMP_DIR/checksums.txt")"
+    fi
+
+    if [ "$ALREADY_INSTALLED" = "1" ] && [ -n "$expected" ]; then
+        local current
+        current="$(sha256_file "$ENGRAM_HOME/engram")"
+        if [ -n "$current" ] && [ "$current" = "$expected" ]; then
+            INSTALL_ACTION="up_to_date"
+            return 0
+        fi
+        echo "Newer Engram release detected; updating $ENGRAM_HOME/engram..."
+        INSTALL_ACTION="updated"
+    elif [ "$ALREADY_INSTALLED" = "1" ]; then
+        echo "Updating prebuilt binary ($asset, $ENGRAM_VERSION)..."
+        INSTALL_ACTION="updated"
+    else
+        echo "Downloading prebuilt binary ($asset, $ENGRAM_VERSION)..."
+    fi
+
     if ! download_file "${base_url}/${asset}" "$TMP_DIR/engram" 2>/dev/null; then
         return 1
     fi
 
-    if download_file "${base_url}/checksums.txt" "$TMP_DIR/checksums.txt" 2>/dev/null; then
-        local expected actual
-        expected="$(awk -v name="$asset" '$2 == name {print $1}' "$TMP_DIR/checksums.txt")"
+    if [ -n "$expected" ]; then
+        local actual
         actual="$(sha256_file "$TMP_DIR/engram")"
-        if [ -n "$expected" ] && [ -n "$actual" ]; then
+        if [ -n "$actual" ]; then
             if [ "$expected" != "$actual" ]; then
                 echo "Error: SHA-256 checksum mismatch for $asset!" >&2
                 echo "  expected: $expected" >&2
@@ -114,12 +139,28 @@ install_from_source() {
     git clone --depth 1 --branch "$ENGRAM_REF" "$ENGRAM_REPO" "$TMP_DIR/engram-src" >/dev/null 2>&1
 
     echo "Building engram binary from source..."
+    local src_ver
+    src_ver="$(git -C "$TMP_DIR/engram-src" describe --tags --always 2>/dev/null || echo "dev")"
     (
         cd "$TMP_DIR/engram-src"
-        go build -trimpath -ldflags="-s -w" -o "$TMP_DIR/engram" .
+        go build -trimpath -ldflags="-s -w -X main.version=${src_ver}" -o "$TMP_DIR/engram" .
     )
     chmod +x "$TMP_DIR/engram"
-    mv "$TMP_DIR/engram" "$ENGRAM_HOME/engram"
+
+    if [ "$ALREADY_INSTALLED" = "1" ]; then
+        local current built
+        current="$(sha256_file "$ENGRAM_HOME/engram")"
+        built="$(sha256_file "$TMP_DIR/engram")"
+        if [ -n "$current" ] && [ "$current" = "$built" ]; then
+            INSTALL_ACTION="up_to_date"
+        else
+            mv "$TMP_DIR/engram" "$ENGRAM_HOME/engram"
+            INSTALL_ACTION="updated"
+        fi
+    else
+        mv "$TMP_DIR/engram" "$ENGRAM_HOME/engram"
+        INSTALL_ACTION="installed"
+    fi
 
     for f in persona.md workflow.md; do
         if [ ! -f "$ENGRAM_HOME/core/$f" ]; then
@@ -140,12 +181,24 @@ elif ! install_prebuilt; then
     install_from_source
 fi
 
+if [ "$INSTALL_ACTION" = "up_to_date" ]; then
+    echo "Engram is already up to date at $ENGRAM_HOME/engram ($("$ENGRAM_HOME/engram" -version 2>/dev/null || echo "installed"))."
+    exit 0
+fi
+
 echo "Initializing database at $ENGRAM_HOME/engram.db..."
 "$ENGRAM_HOME/engram" -dir "$ENGRAM_HOME" -init
 
+if [ "$INSTALL_ACTION" = "updated" ]; then
+    echo ""
+    echo "Engram updated successfully! ($("$ENGRAM_HOME/engram" -version 2>/dev/null || echo "$ENGRAM_HOME/engram"))"
+    echo "Restart or reload MCP servers in your AI client to use the new binary."
+    exit 0
+fi
+
 cat <<EOF
 
-Engram installed successfully!
+Engram installed successfully! ($("$ENGRAM_HOME/engram" -version 2>/dev/null || echo "$ENGRAM_HOME/engram"))
   Binary: $ENGRAM_HOME/engram
   DB:     $ENGRAM_HOME/engram.db
   Core:   $ENGRAM_HOME/core/{persona.md,workflow.md}

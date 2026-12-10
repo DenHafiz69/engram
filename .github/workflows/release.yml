@@ -32,6 +32,8 @@ jobs:
           go test -race ./...
 
       - name: Build Cross-Platform Binaries
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           mkdir -p dist
           targets=(
@@ -45,9 +47,9 @@ jobs:
           for target in "${targets[@]}"; do
             read -r os arch ext <<< "$target"
             out="dist/engram_${os}_${arch}${ext}"
-            echo "Building $out..."
+            echo "Building $out ($TAG)..."
             CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
-              go build -trimpath -ldflags="-s -w" -o "$out" .
+              go build -trimpath -ldflags="-s -w -X main.version=${TAG}" -o "$out" .
           done
           (cd dist && sha256sum engram_* > checksums.txt)
           cat dist/checksums.txt

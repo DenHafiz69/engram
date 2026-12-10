@@ -13,6 +13,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+var version = "dev"
+
 type GetCoreContextInput struct{}
 
 type SearchMemoryInput struct {
@@ -52,7 +54,7 @@ func textResult(text string) *mcp.CallToolResult {
 func newMCPServer(store *Store) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "engram",
-		Version: "0.1.0",
+		Version: version,
 	}, nil)
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -158,7 +160,13 @@ func main() {
 
 	dirFlag := flag.String("dir", "", "Engram data directory (default ~/.engram or $ENGRAM_HOME)")
 	initOnly := flag.Bool("init", false, "Initialize engram.db and exit")
+	showVersion := flag.Bool("version", false, "Print version and exit")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Printf("engram %s\n", version)
+		return
+	}
 
 	baseDir, err := resolveBaseDir(*dirFlag)
 	if err != nil {

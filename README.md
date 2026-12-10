@@ -2,9 +2,9 @@
 
 Lightweight, local-first, low-token universal memory MCP server written in Go using SQLite FTS5 (`modernc.org/sqlite`) and the official Go MCP SDK (`github.com/modelcontextprotocol/go-sdk/mcp`).
 
-## Quick Install
+## Quick Install & Update
 
-Downloads the prebuilt static binary (with SHA-256 verification) — **no Go toolchain required**. Falls back to building from source if no release binary matches your platform:
+Downloads the prebuilt static binary (with SHA-256 verification) — **no Go toolchain required**. Re-running the same command checks if Engram is already installed and updates only when a newer binary is available (while preserving your `core/` files and database). Falls back to building from source if no release binary matches your platform:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/DenHafiz69/engram/main/install.sh | bash
