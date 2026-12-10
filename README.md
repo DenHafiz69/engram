@@ -1,0 +1,65 @@
+# Engram
+
+Lightweight, local-first, low-token universal memory MCP server written in Go using SQLite FTS5 (`modernc.org/sqlite`) and the official Go MCP SDK (`github.com/modelcontextprotocol/go-sdk/mcp`).
+
+## Build & Install
+
+```bash
+go test -v -race ./...
+go build -o ~/.engram/engram .
+mkdir -p ~/.engram/core
+cp -n core/persona.md core/workflow.md ~/.engram/core/
+~/.engram/engram -init
+```
+
+### Runtime Flags & Environment
+
+- `-dir <path>`: Override data directory (default: `~/.engram`, or `$ENGRAM_HOME` if set).
+- `-init`: Initialize `engram.db` and exit without starting the stdio server.
+
+## MCP Tools & Resource
+
+- `get_core_context()`: Reads `~/.engram/core/persona.md` and `~/.engram/core/workflow.md` (zero DB overhead).
+- `search_memory(query, project?, include_archived?, limit?)`: FTS5 full-text search returning pipe-delimited rows: `[ID] (Project | Category | Date): Summary [Tags]`.
+- `save_memory(category, summary, project?, tags?)`: Persists a telegraphic (< 30 words) memory under `job`, `decision`, `preference`, `bug_fix`, or `fact`.
+- `update_memory_status(memory_id, status)`: Sets status to `active` or `archived`.
+- Resource `engram://core`: Exposes the same core context as `get_core_context()`.
+
+## Antigravity Setup
+
+Add to `~/.gemini/config/mcp_config.json` (use full absolute paths):
+
+```json
+{
+  "mcpServers": {
+    "engram": {
+      "command": "/home/denhafiz/.engram/engram",
+      "args": []
+    }
+  }
+}
+```
+
+Add to `~/.gemini/GEMINI.md`:
+
+```markdown
+## Engram Memory Rules
+- Call `get_core_context()` at the start of new sessions.
+- Call `search_memory()` before asking about past project decisions.
+- Call `save_memory()` with a compressed (< 30 words) summary whenever a major job, bug fix, or architectural decision is completed.
+```
+
+## Other Agents (Claude Desktop / Cursor / Cline)
+
+Point any MCP-compatible client at the same compiled binary over `stdio`:
+
+```json
+{
+  "mcpServers": {
+    "engram": {
+      "command": "/home/denhafiz/.engram/engram",
+      "args": []
+    }
+  }
+}
+```

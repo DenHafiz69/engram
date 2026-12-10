@@ -1,0 +1,7 @@
+# Compiled binary
+engram
+
+# Local SQLite database & WAL files
+*.db
+*.db-shm
+*.db-wal
