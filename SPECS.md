@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS memories (
     summary TEXT NOT NULL,
     tags TEXT,
     status TEXT DEFAULT 'active' CHECK(status IN ('active', 'archived')),
+    superseded_by INTEGER,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
@@ -82,12 +83,18 @@ Use the official Go MCP SDK (`github.com/modelcontextprotocol/go-sdk/mcp`) over 
 `[ID] (Project | Category | Date): Summary [Tags]`
 
 
-3. `save_memory(category: string, summary: string, project?: string = "general", tags?: string = "") -> string`
+3. `list_recent(project?: string, include_archived?: bool = false, limit?: int = 5) -> string`
+* Lists the most recently updated memories in the same pipe-delimited format as `search_memory`.
+
+
+4. `save_memory(category: string, summary: string, project?: string = "general", tags?: string = "", supersedes?: int64) -> string`
 * Tool description must instruct the calling agent: "`summary` MUST be a telegraphic, high-density fact under 30 words. No conversational filler."
-* Inserts into `memories` and returns `Saved #<id>`.
+* Deduplicates active summaries per project (case/whitespace-normalized), returning `Already saved as #<id>` if already present.
+* If `supersedes` is provided, atomically archives the old memory, records `superseded_by`, and returns `Saved #<id> (superseded #<old_id>)`.
+* Otherwise inserts into `memories` and returns `Saved #<id>`.
 
 
-4. `update_memory_status(memory_id: int64, status: string) -> string`
+5. `update_memory_status(memory_id: int64, status: string) -> string`
 * Updates `status` (`active` or `archived`) and `updated_at`.
 
 

@@ -22,11 +22,18 @@ type SearchMemoryInput struct {
 	Limit           int    `json:"limit,omitempty" jsonschema:"Max results (default 5)"`
 }
 
+type ListRecentInput struct {
+	Project         string `json:"project,omitempty" jsonschema:"Filter by project"`
+	IncludeArchived bool   `json:"include_archived,omitempty" jsonschema:"Include archived memories (default false)"`
+	Limit           int    `json:"limit,omitempty" jsonschema:"Max results (default 5)"`
+}
+
 type SaveMemoryInput struct {
-	Category string `json:"category" jsonschema:"Category: job, decision, preference, bug_fix, or fact"`
-	Summary  string `json:"summary" jsonschema:"Telegraphic, high-density fact under 30 words. No conversational filler."`
-	Project  string `json:"project,omitempty" jsonschema:"Project name (default general)"`
-	Tags     string `json:"tags,omitempty" jsonschema:"Comma-separated tags"`
+	Category   string `json:"category" jsonschema:"Category: job, decision, preference, bug_fix, or fact"`
+	Summary    string `json:"summary" jsonschema:"Telegraphic, high-density fact under 30 words. No conversational filler."`
+	Project    string `json:"project,omitempty" jsonschema:"Project name (default general)"`
+	Tags       string `json:"tags,omitempty" jsonschema:"Comma-separated tags"`
+	Supersedes int64  `json:"supersedes,omitempty" jsonschema:"Optional memory ID to atomically archive and replace"`
 }
 
 type UpdateMemoryStatusInput struct {
@@ -71,14 +78,31 @@ func newMCPServer(store *Store) *mcp.Server {
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "save_memory",
-		Description: "`summary` MUST be a telegraphic, high-density fact under 30 words. No conversational filler.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in SaveMemoryInput) (*mcp.CallToolResult, any, error) {
-		id, err := store.SaveMemory(ctx, in.Category, in.Summary, in.Project, in.Tags)
+		Name:        "list_recent",
+		Description: "List most recently updated memories. Returns pipe-delimited entries.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ListRecentInput) (*mcp.CallToolResult, any, error) {
+		text, err := store.ListRecent(ctx, in.Project, in.IncludeArchived, in.Limit)
 		if err != nil {
 			return nil, nil, err
 		}
-		return textResult(fmt.Sprintf("Saved #%d", id)), nil, nil
+		return textResult(text), nil, nil
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "save_memory",
+		Description: "`summary` MUST be a telegraphic, high-density fact under 30 words. No conversational filler. Deduplicates active summaries per project; pass `supersedes` to archive and replace an outdated memory.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in SaveMemoryInput) (*mcp.CallToolResult, any, error) {
+		res, err := store.SaveMemory(ctx, in.Category, in.Summary, in.Project, in.Tags, in.Supersedes)
+		if err != nil {
+			return nil, nil, err
+		}
+		if res.Deduplicated {
+			return textResult(fmt.Sprintf("Already saved as #%d", res.ID)), nil, nil
+		}
+		if res.SupersededID > 0 {
+			return textResult(fmt.Sprintf("Saved #%d (superseded #%d)", res.ID, res.SupersededID)), nil, nil
+		}
+		return textResult(fmt.Sprintf("Saved #%d", res.ID)), nil, nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{

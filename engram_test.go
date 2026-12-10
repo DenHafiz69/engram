@@ -62,15 +62,17 @@ func TestFTS5SearchAndFilters(t *testing.T) {
 	store, _ := setupTestStore(t)
 	ctx := context.Background()
 
-	id1, err := store.SaveMemory(ctx, "decision", "Use Go and modernc sqlite for fast cold start", "engram", "go,sqlite")
+	res1, err := store.SaveMemory(ctx, "decision", "Use Go and modernc sqlite for fast cold start", "engram", "go,sqlite", 0)
 	if err != nil {
 		t.Fatalf("SaveMemory 1: %v", err)
 	}
-	id2, err := store.SaveMemory(ctx, "bug_fix", "Fixed sqlite busy timeout under concurrent agents", "engram", "sqlite,wal")
+	id1 := res1.ID
+	res2, err := store.SaveMemory(ctx, "bug_fix", "Fixed sqlite busy timeout under concurrent agents", "engram", "sqlite,wal", 0)
 	if err != nil {
 		t.Fatalf("SaveMemory 2: %v", err)
 	}
-	_, err = store.SaveMemory(ctx, "fact", "Other project uses sqlite too", "other", "sqlite")
+	id2 := res2.ID
+	_, err = store.SaveMemory(ctx, "fact", "Other project uses sqlite too", "other", "sqlite", 0)
 	if err != nil {
 		t.Fatalf("SaveMemory 3: %v", err)
 	}
@@ -116,10 +118,11 @@ func TestFTS5TriggerSyncUpdateAndDelete(t *testing.T) {
 	store, _ := setupTestStore(t)
 	ctx := context.Background()
 
-	id, err := store.SaveMemory(ctx, "fact", "Initial alpha keyword", "engram", "v1")
+	saved, err := store.SaveMemory(ctx, "fact", "Initial alpha keyword", "engram", "v1", 0)
 	if err != nil {
 		t.Fatalf("SaveMemory: %v", err)
 	}
+	id := saved.ID
 
 	// Update summary directly to verify memories_au trigger syncs FTS5
 	if _, err := store.db.ExecContext(ctx, `UPDATE memories SET summary = 'Updated omega keyword' WHERE id = ?`, id); err != nil {
@@ -160,7 +163,7 @@ func TestFTS5QuerySanitization(t *testing.T) {
 	store, _ := setupTestStore(t)
 	ctx := context.Background()
 
-	if _, err := store.SaveMemory(ctx, "fact", "OAuth2 token refresh in api/v2", "backend", "auth,oauth2"); err != nil {
+	if _, err := store.SaveMemory(ctx, "fact", "OAuth2 token refresh in api/v2", "backend", "auth,oauth2", 0); err != nil {
 		t.Fatalf("SaveMemory: %v", err)
 	}
 
@@ -206,7 +209,7 @@ func TestWALConcurrencyMultiAgent(t *testing.T) {
 
 			for i := 0; i < writesPerWorker; i++ {
 				summary := fmt.Sprintf("Worker %d completed task %d with wal concurrency", workerID, i)
-				if _, err := s.SaveMemory(ctx, "job", summary, "concurrency", "wal,test"); err != nil {
+				if _, err := s.SaveMemory(ctx, "job", summary, "concurrency", "wal,test", 0); err != nil {
 					errCh <- fmt.Errorf("worker %d write %d: %w", workerID, i, err)
 					return
 				}
@@ -317,11 +320,61 @@ func TestMCPServerEndToEnd(t *testing.T) {
 		t.Fatalf("unexpected search_memory output: %s", searchText)
 	}
 
-	// 5. update_memory_status tool
+	// 5. save_memory deduplication
+	dupRes, err := clientSession.CallTool(ctx, &mcp.CallToolParams{
+		Name: "save_memory",
+		Arguments: map[string]any{
+			"category": "decision",
+			"summary":  "  switched engram from python to go for speed  ",
+			"project":  "engram",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool save_memory dup: %v", err)
+	}
+	if got := dupRes.Content[0].(*mcp.TextContent).Text; got != "Already saved as #1" {
+		t.Fatalf("expected 'Already saved as #1', got %q", got)
+	}
+
+	// 6. save_memory supersedes
+	supRes, err := clientSession.CallTool(ctx, &mcp.CallToolParams{
+		Name: "save_memory",
+		Arguments: map[string]any{
+			"category":   "decision",
+			"summary":    "Engram uses Go with pure-Go SQLite FTS5",
+			"project":    "engram",
+			"tags":       "go,sqlite",
+			"supersedes": 1,
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool save_memory supersedes: %v", err)
+	}
+	if got := supRes.Content[0].(*mcp.TextContent).Text; got != "Saved #2 (superseded #1)" {
+		t.Fatalf("expected 'Saved #2 (superseded #1)', got %q", got)
+	}
+
+	// 7. list_recent tool
+	recentRes, err := clientSession.CallTool(ctx, &mcp.CallToolParams{
+		Name: "list_recent",
+		Arguments: map[string]any{
+			"project": "engram",
+			"limit":   5,
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool list_recent: %v", err)
+	}
+	recentText := recentRes.Content[0].(*mcp.TextContent).Text
+	if !strings.Contains(recentText, "[2] (engram | decision |") || strings.Contains(recentText, "[1] ") {
+		t.Fatalf("expected only active memory #2 in list_recent, got:\n%s", recentText)
+	}
+
+	// 8. update_memory_status tool
 	updRes, err := clientSession.CallTool(ctx, &mcp.CallToolParams{
 		Name: "update_memory_status",
 		Arguments: map[string]any{
-			"memory_id": 1,
+			"memory_id": 2,
 			"status":    "archived",
 		},
 	})
@@ -331,5 +384,135 @@ func TestMCPServerEndToEnd(t *testing.T) {
 	updText := updRes.Content[0].(*mcp.TextContent).Text
 	if !strings.Contains(updText, "archived") {
 		t.Fatalf("unexpected update_memory_status output: %s", updText)
+	}
+}
+
+func TestSaveMemoryDeduplication(t *testing.T) {
+	store, _ := setupTestStore(t)
+	ctx := context.Background()
+
+	r1, err := store.SaveMemory(ctx, "fact", "Use WAL mode for SQLite", "engram", "sqlite", 0)
+	if err != nil || r1.Deduplicated {
+		t.Fatalf("first save failed: res=%+v err=%v", r1, err)
+	}
+
+	// Same project, differing case/whitespace -> deduplicated
+	r2, err := store.SaveMemory(ctx, "fact", "  use   wal mode  for sqlite ", "engram", "sqlite", 0)
+	if err != nil {
+		t.Fatalf("duplicate save error: %v", err)
+	}
+	if !r2.Deduplicated || r2.ID != r1.ID {
+		t.Fatalf("expected deduplicated #%d, got %+v", r1.ID, r2)
+	}
+
+	// Different project -> allowed
+	r3, err := store.SaveMemory(ctx, "fact", "Use WAL mode for SQLite", "other", "sqlite", 0)
+	if err != nil || r3.Deduplicated || r3.ID == r1.ID {
+		t.Fatalf("different project should create new row, got res=%+v err=%v", r3, err)
+	}
+
+	// Archive original -> re-saving in same project creates a new active row
+	if err := store.UpdateMemoryStatus(ctx, r1.ID, "archived"); err != nil {
+		t.Fatalf("archive: %v", err)
+	}
+	r4, err := store.SaveMemory(ctx, "fact", "Use WAL mode for SQLite", "engram", "sqlite", 0)
+	if err != nil || r4.Deduplicated || r4.ID == r1.ID {
+		t.Fatalf("re-saving archived memory should create new row, got res=%+v err=%v", r4, err)
+	}
+}
+
+func TestSaveMemorySupersedes(t *testing.T) {
+	store, _ := setupTestStore(t)
+	ctx := context.Background()
+
+	oldRes, err := store.SaveMemory(ctx, "decision", "Use Python FastMCP", "engram", "python", 0)
+	if err != nil {
+		t.Fatalf("save old: %v", err)
+	}
+
+	newRes, err := store.SaveMemory(ctx, "decision", "Use Go official MCP SDK", "engram", "go", oldRes.ID)
+	if err != nil {
+		t.Fatalf("save superseding: %v", err)
+	}
+	if newRes.Deduplicated || newRes.SupersededID != oldRes.ID {
+		t.Fatalf("unexpected supersede result: %+v", newRes)
+	}
+
+	var status string
+	var supersededBy int64
+	if err := store.db.QueryRow(`SELECT status, superseded_by FROM memories WHERE id = ?`, oldRes.ID).Scan(&status, &supersededBy); err != nil {
+		t.Fatalf("query superseded row: %v", err)
+	}
+	if status != "archived" || supersededBy != newRes.ID {
+		t.Fatalf("expected old row archived with superseded_by=%d, got status=%q superseded_by=%d", newRes.ID, status, supersededBy)
+	}
+
+	// Superseding a non-existent ID must error
+	if _, err := store.SaveMemory(ctx, "decision", "Invalid supersede", "engram", "", 9999); err == nil {
+		t.Fatalf("expected error when superseding non-existent memory ID")
+	}
+}
+
+func TestListRecent(t *testing.T) {
+	store, _ := setupTestStore(t)
+	ctx := context.Background()
+
+	r1, _ := store.SaveMemory(ctx, "fact", "First item", "projA", "", 0)
+	r2, _ := store.SaveMemory(ctx, "fact", "Second item", "projA", "", 0)
+	_, _ = store.SaveMemory(ctx, "fact", "Other project item", "projB", "", 0)
+
+	recent, err := store.ListRecent(ctx, "projA", false, 1)
+	if err != nil {
+		t.Fatalf("ListRecent: %v", err)
+	}
+	if !strings.Contains(recent, fmt.Sprintf("[%d]", r2.ID)) || strings.Contains(recent, fmt.Sprintf("[%d]", r1.ID)) {
+		t.Fatalf("expected only most recent item #%d, got:\n%s", r2.ID, recent)
+	}
+}
+
+func TestSchemaMigrationAddsSupersededBy(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "engram.db")
+
+	// Create a legacy memories table without superseded_by
+	store1, err := OpenStore(dir)
+	if err != nil {
+		t.Fatalf("OpenStore initial: %v", err)
+	}
+	_, err = store1.db.Exec(`
+		DROP TRIGGER IF EXISTS memories_ai;
+		DROP TRIGGER IF EXISTS memories_ad;
+		DROP TRIGGER IF EXISTS memories_au;
+		DROP TABLE IF EXISTS memories_fts;
+		DROP TABLE IF EXISTS memories;
+		CREATE TABLE memories (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			category TEXT NOT NULL,
+			project TEXT DEFAULT 'general',
+			summary TEXT NOT NULL,
+			tags TEXT,
+			status TEXT DEFAULT 'active',
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		);
+	`)
+	if err != nil {
+		t.Fatalf("create legacy table: %v", err)
+	}
+	_ = store1.Close()
+
+	// Re-opening must add superseded_by cleanly
+	store2, err := OpenStore(dir)
+	if err != nil {
+		t.Fatalf("OpenStore migrated (%s): %v", dbPath, err)
+	}
+	defer store2.Close()
+
+	var count int
+	if err := store2.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('memories') WHERE name = 'superseded_by'`).Scan(&count); err != nil {
+		t.Fatalf("check migrated column: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("expected superseded_by column after migration, got count=%d", count)
 	}
 }
