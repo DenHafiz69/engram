@@ -516,3 +516,18 @@ func TestSchemaMigrationAddsSupersededBy(t *testing.T) {
 		t.Fatalf("expected superseded_by column after migration, got count=%d", count)
 	}
 }
+
+func TestSaveMemoryWordCap(t *testing.T) {
+	store, _ := setupTestStore(t)
+	ctx := context.Background()
+
+	words29 := strings.Repeat("word ", 29)
+	if _, err := store.SaveMemory(ctx, "fact", words29, "proj", "", 0); err != nil {
+		t.Fatalf("expected 29 words to succeed, got: %v", err)
+	}
+
+	words30 := strings.Repeat("word ", 30)
+	if _, err := store.SaveMemory(ctx, "fact", words30, "proj", "", 0); err == nil {
+		t.Fatalf("expected 30 words to fail, got nil error")
+	}
+}

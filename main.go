@@ -92,7 +92,7 @@ func newMCPServer(store *Store) *mcp.Server {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "save_memory",
-		Description: "`summary` MUST be a telegraphic, high-density fact under 30 words. No conversational filler. Deduplicates active summaries per project; pass `supersedes` to archive and replace an outdated memory.",
+		Description: "`summary` MUST be a telegraphic, high-density fact under 30 words (enforced). No conversational filler. Deduplicates active summaries per project; pass `supersedes` to archive and replace an outdated memory.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in SaveMemoryInput) (*mcp.CallToolResult, any, error) {
 		res, err := store.SaveMemory(ctx, in.Category, in.Summary, in.Project, in.Tags, in.Supersedes)
 		if err != nil {

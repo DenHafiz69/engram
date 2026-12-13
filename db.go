@@ -375,6 +375,9 @@ func (s *Store) SaveMemory(ctx context.Context, category, summary, project, tags
 	if summary == "" {
 		return SaveResult{}, errors.New("summary must not be empty")
 	}
+	if n := len(strings.Fields(summary)); n >= 30 {
+		return SaveResult{}, fmt.Errorf("summary is %d words: must be under 30; move detail to a repo file", n)
+	}
 
 	project = strings.TrimSpace(project)
 	if project == "" {
