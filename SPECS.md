@@ -129,7 +129,9 @@ Create concise, bullet-only templates:
 
 
 4. Draft a short snippet I can add to `~/.gemini/GEMINI.md` (Antigravity global rules) instructing the agent to:
-* Call `get_core_context()` at the start of new sessions.
-* Call `search_memory()` before asking about past project decisions.
-* Call `save_memory()` with a compressed (< 30 words) summary whenever a major job, bug fix, or architectural decision is completed.
+* Call `get_core_context()` at session start only in harnesses that do not already load global rules.
+* Always pass `project` (active repo name) to `search_memory`, `list_recent`, and `save_memory` (`general` only for cross-repo or system-wide facts).
+* Query `search_memory()` or `list_recent()` with `limit <= 5` and at most 2 targeted queries per task before asking about past decisions.
+* Call `save_memory()` (< 30 words, telegraphic) only for durable facts not obvious from code or `git log` (skip routine commits and trivial fixes), with 2–4 lowercase kebab-case tags.
+* Prefer `save_memory(..., supersedes=old_id)` over separate `update_memory_status(id, "archived")` calls when replacing outdated facts.
 

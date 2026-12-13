@@ -77,9 +77,11 @@ Add to `~/.gemini/GEMINI.md`:
 
 ```markdown
 ## Engram Memory Rules
-- Call `get_core_context()` at the start of new sessions.
-- Call `search_memory()` before asking about past project decisions.
-- Call `save_memory()` with a compressed (< 30 words) summary whenever a major job, bug fix, or architectural decision is completed.
+- Call `get_core_context()` at session start only in harnesses that do not already load your global rules.
+- Always pass `project` (active repo name) to `search_memory`, `list_recent`, and `save_memory`; use `general` only for cross-repo or system-wide facts.
+- Call `search_memory()` or `list_recent()` before asking about past decisions, with `limit <= 5` and at most 2 targeted queries per task.
+- Call `save_memory()` (< 30 words, telegraphic) only for durable facts not obvious from code or `git log` (preferences, external config, rejected options); skip routine commits and trivial fixes.
+- Use 2–4 lowercase kebab-case tags as a comma-separated string, pass `supersedes` to replace outdated entries in one call, and use `update_memory_status(id, "archived")` only when archiving with no replacement.
 ```
 
 ## Other Agents (Claude Desktop / Cursor / Cline)
